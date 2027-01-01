@@ -54,3 +54,65 @@
     "MaxActiveWorkflowsPerSession": 1
   }
 }
+```
+
+#
+##
+
+
+# Security Architecture Baseline (`Program.cs` - Anonymous Workflow Edition)
+
+This document outlines the **global security configurations, defensive rate limiting, security headers, and workflow guards** defined in `Program.cs` for this **anonymous 9-step application MVC website (without login)**.
+
+> **Important Prerequisites**:
+> * This file provides global settings, the middleware pipeline, and service contracts only. It does **not** contain actual 9-step business rules, database transactions, or WCF/ASMX proxy classes.
+> * This site does **not** include Cookie Authentication, login `FallbackPolicy`, role authorization, or CORS. Until a production `Workflow Service` is wired up, the placeholder validator (`DenyWorkflowAccessValidator`) rejects all protected pages by default.
+> * The template header references ASP.NET Core 9 (VS 2022). When upgrading to **.NET 10**, ensure API updates such as `ForwardedHeadersOptions.KnownIPNetworks` are applied[cite: 2].
+
+---
+
+## 1. Architecture & Scope
+
+* **Architecture**: Same-origin Razor + jQuery MVC, Windows / IIS
+* **Workflow Scope**: Anonymous 9-step application (`Step1`–`Step9`, with `Step10` as the completed result page)
+* **Backend Integration**: Server-side integration with internal SOAP services (WCF / ASMX)
+* **Security Principle**: Deny-by-default. Every MVC action must explicitly declare its usage via `WorkflowGuardFilter`, or it returns `403 Forbidden`[cite: 2]
+
+---
+
+## 2. Environment-Specific Parameters (Debug vs. Strict Mode)
+
+Relaxed settings (`relaxedDevelopment = true`) are enabled **only** when compiled with `#if DEBUG` **and** running with `ASPNETCORE_ENVIRONMENT=Development`. All other environments (Staging / Production / Release) enforce strict policies[cite: 2]:
+
+| Parameter | Dev Mode (Debug + Dev) | Strict Mode (Prod/Test) | Description |
+| :--- | :---: | :---: | :--- |
+| Session Idle Timeout | 120 min | 30 min | Not the absolute workflow lifetime |
+| Global IP Rate Limit (per min) | 1000 req | 120 req | Fixed window per source IP |
+| Start Application Limit (per min) | 100 req | 5 req | Applied to Step1 POST (`StartApplication`) |
+| Submit Application Limit (per min) | 100 req | 3 req | Applied to Step9 POST (`SubmitApplication`) |
+| Global Concurrency Limit | 128 | 64 | Per-process limit with no queueing (`QueueLimit = 0`) |
+| Max Request Body Size | 50 MB | 10 MB | Synchronized across Kestrel, IIS, and FormOptions |
+| General / Submit Timeout | 120s / 180s | 30s / 60s | Returns HTTP `504` on timeout[cite: 2] |
+
+---
+
+## 3. Required Configuration (`appsettings.json`)
+
+**In non-development environments, the application throws an exception on startup if required settings are missing[cite: 2].**
+
+```json
+{
+  "AllowedHosts": "apply.company.example",
+  "Security": {
+    "ApplicationName": "Company.Apply",
+    "KeyDirectory": "D:\\SecureKeys\\Company.Apply",
+    "SingleInstanceSession": true,
+    "TrustedProxies": []
+  },
+  "Workflow": {
+    "ExpirationMinutes": 30,
+    "MaxLifetimeMinutes": 120,
+    "MaxValidationAttempts": 5,
+    "MaxActiveWorkflowsPerSession": 1
+  }
+}
